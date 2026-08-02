@@ -1,4 +1,4 @@
 import { createApp } from './app'
+import { verifyWorkOSSession } from './auth/workos'
 
-// Task 4 replaces this with verifyWorkOSSession.
-export default createApp(async () => null)
+export default createApp(verifyWorkOSSession)

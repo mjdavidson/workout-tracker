@@ -1,0 +1,5 @@
+# Copy to .dev.vars and fill from the PERSONAL WorkOS dashboard (Sandbox environment).
+# WORKOS_COOKIE_PASSWORD: generate with `openssl rand -base64 32`
+WORKOS_API_KEY="sk_test_..."
+WORKOS_CLIENT_ID="client_..."
+WORKOS_COOKIE_PASSWORD=""

@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import authRoutes from './auth/routes'
 import type { SessionUser, SessionVerifier } from './auth/types'
 import me from './routes/me'
 
@@ -10,6 +11,9 @@ export type AppEnv = {
 
 export function createApp(verify: SessionVerifier) {
   const app = new Hono<AppEnv>()
+
+  // Mounted before the /api/* middleware: auth routes must not require a session.
+  app.route('/', authRoutes)
 
   app.use('/api/*', async (c, next) => {
     const result = await verify(getCookie(c, 'wos-session'), c.env)
