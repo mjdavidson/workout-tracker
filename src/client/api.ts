@@ -15,8 +15,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     // Session died mid-use (refresh token expired): send the browser back through
     // AuthKit. Unfinished workouts live server-side, so nothing is lost.
-    // /api/me is exempt — the App auth gate handles its 401 by showing Login.
-    if (res.status === 401 && path !== '/api/me') {
+    // The auth gate's GET /api/me probe is exempt — App handles that 401 itself by
+    // showing Login. Every other call, PATCH /api/me included, redirects.
+    if (res.status === 401 && !(path === '/api/me' && (init?.method ?? 'GET') === 'GET')) {
       window.location.assign('/auth/login')
     }
     let message = `request failed (${res.status})`
