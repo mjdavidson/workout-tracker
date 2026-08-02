@@ -36,6 +36,17 @@ Tests: `npm test` · Types/build: `npm run check`
 7. WorkOS dashboard → Redirects → add `https://<worker>.workers.dev/auth/callback`
 8. Phone install: open the URL in Safari/Chrome → Share → Add to Home Screen
 
+## AI agents (MCP)
+
+The Worker also serves a Model Context Protocol endpoint at `/mcp` — 14 tools
+covering the same ground as the HTTP API (log sets, start/finish workouts, read
+history and lifetime stats), each scoped to the signed-in lifter. Auth is an
+AuthKit-issued OAuth token, separate from the browser session.
+
+Connect with `claude mcp add --transport http workouts <base-url>/mcp`. Dashboard
+toggles, the `AUTHKIT_DOMAIN` secret, and the acceptance checklist live in
+[docs/mcp-connect.md](docs/mcp-connect.md).
+
 ## Notes
 
 - Weights are stored as entered; the lb/kg setting is a display label (no conversion).
