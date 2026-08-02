@@ -15,7 +15,7 @@ stats.get('/stats/exercises', async (c) => {
      JOIN exercises e ON e.id = s.exercise_id
      WHERE w.user_id = ?
      GROUP BY e.id
-     ORDER BY total_volume DESC`,
+     ORDER BY total_volume DESC, e.name COLLATE NOCASE`,
   ).bind(c.get('user').id).all<{
     id: number; name: string; muscle_group: string | null;
     total_volume: number; total_sets: number; last_performed_at: string | null

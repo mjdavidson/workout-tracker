@@ -7,6 +7,13 @@ import { fmtVolume } from '../format'
 function Stepper({ label, value, step, min, onChange }: {
   label: string; value: number; step: number; min: number; onChange: (v: number) => void
 }) {
+  // Held as a raw string so half-typed input survives keystrokes ("47." on the way to
+  // 47.5, or an empty box being retyped); the number only propagates once it parses.
+  const [raw, setRaw] = useState(String(value))
+  // Re-sync only when the value moved for some other reason (pick/pre-fill/+/−);
+  // a value we just reported ourselves must not rewrite what is being typed.
+  useEffect(() => { setRaw((prev) => (Number(prev) === value ? prev : String(value))) }, [value])
+
   return (
     <div>
       <div className="muted">{label}</div>
@@ -14,11 +21,14 @@ function Stepper({ label, value, step, min, onChange }: {
         <button type="button" onClick={() => onChange(Math.max(min, value - step))}>−</button>
         <input
           inputMode="decimal"
-          value={String(value)}
+          value={raw}
           onChange={(e) => {
-            const n = Number(e.target.value)
-            if (!Number.isNaN(n)) onChange(n)
+            const next = e.target.value
+            setRaw(next)
+            const n = Number(next)
+            if (next.trim() !== '' && Number.isFinite(n)) onChange(n)
           }}
+          onBlur={() => setRaw(String(value))}
         />
         <button type="button" onClick={() => onChange(value + step)}>+</button>
       </div>
@@ -66,6 +76,18 @@ export default function ActiveWorkout({ me }: { me: Me }) {
     else { setReps(10); setWeight(45) }
   }
 
+  const addExercise = async () => {
+    const name = query.trim()
+    if (!name) return
+    setBusy(true); setError(null)
+    try {
+      const created = await api.createExercise(name)
+      setExercises((await api.exercises()).exercises)
+      pick(created) // also clears the query
+    } catch { setError('Could not add exercise.') }
+    finally { setBusy(false) }
+  }
+
   const logSet = async () => {
     if (!current || !detail) return
     setBusy(true); setError(null)
@@ -89,6 +111,13 @@ export default function ActiveWorkout({ me }: { me: Me }) {
       await api.deleteSet(setId)
       setDetail(await api.workout(workoutId))
     } catch { setError('Could not delete set.') }
+  }
+
+  const discard = async () => {
+    if (!window.confirm('Discard this empty workout?')) return
+    setError(null)
+    try { await api.deleteWorkout(workoutId); navigate('/') }
+    catch { setError('Could not discard workout.') }
   }
 
   const finish = async () => {
@@ -136,6 +165,11 @@ export default function ActiveWorkout({ me }: { me: Me }) {
               </li>
             ))}
           </ul>
+          {query.trim() !== '' && filtered.length === 0 && (
+            <button className="btn btn-block" onClick={() => void addExercise()} disabled={busy}>
+              Add “{query.trim()}”
+            </button>
+          )}
         </section>
       )}
 
@@ -159,6 +193,11 @@ export default function ActiveWorkout({ me }: { me: Me }) {
       <button className="btn btn-block" onClick={() => void finish()} disabled={busy || detail.setCount === 0}>
         Finish workout
       </button>
+      {detail.setCount === 0 && (
+        <button className="btn btn-danger btn-block" style={{ marginTop: 8 }} onClick={() => void discard()}>
+          Discard workout
+        </button>
+      )}
     </main>
   )
 }

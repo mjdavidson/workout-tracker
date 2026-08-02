@@ -22,8 +22,14 @@ Tests: `npm test` · Types/build: `npm run check`
 > The Cloudflare MCP in Claude Code is a WORK account. Never deploy through it.
 
 1. `npx wrangler login` — log into the PERSONAL account, then `npx wrangler whoami` to verify
-2. `npx wrangler d1 create workout-tracker-db --update-config` (writes the real database_id)
-3. Pre-flight for migration 0003 on a non-fresh DB: `SELECT user_id, COUNT(*) FROM workouts WHERE ended_at IS NULL GROUP BY user_id HAVING COUNT(*) > 1` must return zero rows (the one-active-workout index cannot be created over violating data).
+2. `npx wrangler d1 create workout-tracker-db`, then paste the printed `database_id` into the
+   `d1_databases` block of `wrangler.jsonc` (the command prints the exact snippet to copy), then
+   re-run `npm run types`
+3. Pre-flight for migration 0003 on a non-fresh DB:
+   `npx wrangler d1 execute workout-tracker-db --remote --command "SELECT user_id, COUNT(*) FROM workouts WHERE ended_at IS NULL GROUP BY user_id HAVING COUNT(*) > 1"`
+   (`d1 execute` takes the database NAME, `workout-tracker-db` — not the `DB` binding used in
+   step 4) must return zero rows (the one-active-workout index cannot be created over
+   violating data).
 4. `npx wrangler d1 migrations apply DB --remote`
 5. Secrets: `npx wrangler secret put WORKOS_API_KEY` / `WORKOS_CLIENT_ID` / `WORKOS_COOKIE_PASSWORD`
 6. `npm run deploy` → note the `*.workers.dev` URL
