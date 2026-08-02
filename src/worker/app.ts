@@ -46,8 +46,9 @@ export function createApp(verify: SessionVerifier, verifyBearer: BearerVerifier)
   app.route('/api', sets)
   app.route('/api', stats)
 
-  // Only unmatched /api/* and /auth/* ever reach the Worker (run_worker_first);
-  // everything else is served by static assets with SPA fallback.
+  // Only unmatched /api/*, /auth/*, /mcp, and /.well-known/* requests reach the
+  // Worker (run_worker_first); everything else is served by static assets with
+  // SPA fallback.
   app.notFound((c) => c.json({ error: 'not_found' }, 404))
   app.onError((err, c) => {
     // Hono throws HTTPException for malformed request bodies (and similar client

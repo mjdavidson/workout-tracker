@@ -1,6 +1,7 @@
 import { createApp } from './app'
+import { verifyAuthKitBearer } from './auth/bearer'
 import { verifyWorkOSSession } from './auth/workos'
 
-// Bearer verifier is a stub until Task 2 wires the real AuthKit JWKS check:
-// every /mcp request 401s with the challenge header for now.
-export default createApp(verifyWorkOSSession, async () => null)
+// Two independent credentials: the sealed cookie session for /api/*, an AuthKit
+// JWT (JWKS-verified, audience-pinned to <origin>/mcp) for /mcp.
+export default createApp(verifyWorkOSSession, verifyAuthKitBearer)
