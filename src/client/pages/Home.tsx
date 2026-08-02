@@ -12,6 +12,7 @@ export default function Home({ me }: { me: Me }) {
   const [hasMore, setHasMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
 
   useEffect(() => {
     void (async () => {
@@ -41,12 +42,15 @@ export default function Home({ me }: { me: Me }) {
   }
 
   const loadMore = async () => {
+    if (loadingMore) return
+    setLoadingMore(true); setError(null)
     try {
       const next = await api.workouts(page + 1)
       setWorkouts((w) => [...w, ...next.workouts])
       setPage(next.page)
       setHasMore(next.hasMore)
     } catch { setError('Could not load more.') }
+    finally { setLoadingMore(false) }
   }
 
   return (
@@ -74,7 +78,7 @@ export default function Home({ me }: { me: Me }) {
           </li>
         ))}
       </ul>
-      {hasMore && <button className="btn btn-block" onClick={() => void loadMore()}>Load more</button>}
+      {hasMore && <button className="btn btn-block" onClick={() => void loadMore()} disabled={loadingMore}>Load more</button>}
     </main>
   )
 }
