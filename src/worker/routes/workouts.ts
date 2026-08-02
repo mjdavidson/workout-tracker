@@ -151,4 +151,42 @@ workouts.delete('/workouts/:id', async (c) => {
   return c.body(null, 204)
 })
 
+const setSchema = z.object({
+  exerciseId: z.number().int().positive(),
+  reps: z.number().int().min(1).max(1000),
+  weight: z.number().min(0).max(10000),
+})
+
+workouts.post('/workouts/:id/sets', zValidator('json', setSchema, (result, c) => {
+  if (!result.success) return c.json({ error: 'invalid body' }, 400)
+}), async (c) => {
+  const id = Number(c.req.param('id'))
+  const owned = await requireOwned(c, id)
+  if ('error' in owned) return owned.error
+  if (owned.row.ended_at !== null) return c.json({ error: 'workout is finished' }, 409)
+
+  const { exerciseId, reps, weight } = c.req.valid('json')
+  const userId = c.get('user').id
+  const exercise = await c.env.DB.prepare(
+    'SELECT id, name FROM exercises WHERE id = ? AND (created_by IS NULL OR created_by = ?)',
+  ).bind(exerciseId, userId).first<{ id: number; name: string }>()
+  if (!exercise) return c.json({ error: 'unknown exercise' }, 400)
+
+  const r = await c.env.DB.prepare(
+    `INSERT INTO sets (workout_id, exercise_id, set_number, reps, weight)
+     VALUES (?1, ?2, (SELECT COALESCE(MAX(set_number), 0) + 1 FROM sets WHERE workout_id = ?1 AND exercise_id = ?2), ?3, ?4)`,
+  ).bind(id, exerciseId, reps, weight).run()
+
+  const row = await c.env.DB.prepare(
+    'SELECT id, exercise_id, set_number, reps, weight, created_at FROM sets WHERE id = ?',
+  ).bind(r.meta.last_row_id).first<{
+    id: number; exercise_id: number; set_number: number; reps: number; weight: number; created_at: string
+  }>()
+  const set: SetRow = {
+    id: row!.id, exerciseId: row!.exercise_id, exerciseName: exercise.name,
+    setNumber: row!.set_number, reps: row!.reps, weight: row!.weight, createdAt: row!.created_at,
+  }
+  return c.json(set, 201)
+})
+
 export default workouts

@@ -14,6 +14,12 @@ export async function seedUser(user: SessionUser = TEST_USER): Promise<void> {
     .bind(user.id, user.email, user.name).run()
 }
 
+/** D1 storage persists across tests in a file; never touches exercises or users. */
+export async function resetWorkoutData(): Promise<void> {
+  await env.DB.prepare('DELETE FROM sets').run()
+  await env.DB.prepare('DELETE FROM workouts').run()
+}
+
 export async function seedWorkout(
   userId: string,
   opts: { endedAt?: string; startedAt?: string } = {},

@@ -1,19 +1,14 @@
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { WorkoutDetail, WorkoutListResponse, WorkoutSummary } from '../src/shared/api-types'
-import { OTHER_USER, TEST_USER, authedApp, seedSet, seedUser, seedWorkout } from './helpers'
+import { OTHER_USER, TEST_USER, authedApp, resetWorkoutData, seedSet, seedUser, seedWorkout } from './helpers'
 
 const json = { 'Content-Type': 'application/json' }
 
 describe('/api/workouts', () => {
   // D1 storage persists across tests in a file (vitest-pool-workers dropped
   // isolatedStorage), and these tests assert on absolute counts and ordering.
-  beforeEach(async () => {
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM sets'),
-      env.DB.prepare('DELETE FROM workouts'),
-    ])
-  })
+  beforeEach(resetWorkoutData)
 
   it('starts a workout with a server timestamp and no end', async () => {
     await seedUser()
