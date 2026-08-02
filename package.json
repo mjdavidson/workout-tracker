@@ -10,7 +10,7 @@
     "test": "vitest run",
     "dev": "vite dev",
     "build": "vite build",
-    "check": "tsc -b && vite build",
+    "check": "tsc -b && tsc -p test/tsconfig.json && vite build",
     "types": "wrangler types",
     "deploy": "npm run build && wrangler deploy"
   },
