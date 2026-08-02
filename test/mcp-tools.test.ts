@@ -1,17 +1,27 @@
 import { env } from 'cloudflare:workers'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type {
-  Exercise, ExerciseHistoryResponse, ExerciseStat, Me, WorkoutDetail, WorkoutListResponse,
+  Exercise, ExerciseHistoryResponse, ExerciseStat, Me, SetRow,
+  WorkoutDetail, WorkoutListResponse, WorkoutSummary,
 } from '../src/shared/api-types'
+import type { McpRpcResponse } from './helpers'
 import {
   OTHER_USER, TEST_USER, authedApp, bearerApp, mcpCall, mcpRpc,
   resetWorkoutData, seedSet, seedUser, seedWorkout, toolJson,
 } from './helpers'
 
 const READ_TOOLS = [
-  'get_profile', 'list_exercises', 'list_workouts',
-  'get_workout', 'get_lifetime_stats', 'get_exercise_history',
+  'get_profile', 'list_exercises', 'list_workouts', 'get_workout',
+  'get_lifetime_stats', 'get_exercise_history', 'get_active_workout',
 ]
+
+const WRITE_TOOLS = [
+  'start_workout', 'log_set', 'finish_workout', 'update_set',
+  'create_exercise', 'delete_set', 'delete_workout',
+]
+
+/** Exact advertised surface: a stray tool must break the build, not ship silently. */
+const ALL_TOOLS = [...READ_TOOLS, ...WRITE_TOOLS].sort()
 
 /** Tool errors are in-band: HTTP 200 + isError, never a transport-level failure. */
 function expectToolError(
@@ -26,11 +36,11 @@ function expectToolError(
 describe('MCP read tools', () => {
   beforeEach(resetWorkoutData)
 
-  it('advertises every read tool via tools/list', async () => {
+  it('advertises exactly the read and write tools via tools/list', async () => {
     const { status, rpc } = await mcpRpc(bearerApp(), 'tools/list')
     expect(status).toBe(200)
-    const names = (rpc.result?.tools ?? []).map((t) => t.name)
-    for (const name of READ_TOOLS) expect(names).toContain(name)
+    const names = (rpc.result?.tools ?? []).map((t) => t.name).sort()
+    expect(names).toEqual(ALL_TOOLS)
   })
 
   it('get_profile returns the Me shape the HTTP API serves', async () => {
@@ -198,5 +208,265 @@ describe('MCP read tools', () => {
     expectToolError(
       await mcpCall(bearerApp(), 'get_exercise_history', { exerciseId: 999999 }), 'not found',
     )
+  })
+
+  it('get_active_workout mirrors GET /api/workouts?active=true', async () => {
+    await seedUser()
+    const w = await seedWorkout(TEST_USER.id, { startedAt: '2026-07-31T10:00:00.000Z' })
+    await seedSet(w, 1, 1, 10, 100)
+
+    const active = toolJson<WorkoutSummary>((await mcpCall(bearerApp(), 'get_active_workout')).rpc)
+    expect(active).toMatchObject({ id: w, endedAt: null, setCount: 1, totalVolume: 1000 })
+
+    const http = await (await authedApp().request('/api/workouts?active=true', {}, env))
+      .json<WorkoutListResponse>()
+    expect(active).toEqual(http.workouts[0])
+  })
+
+  it('get_active_workout says so plainly when nothing is open — not an error', async () => {
+    await seedUser()
+    await seedWorkout(TEST_USER.id, { endedAt: '2026-07-30T11:00:00.000Z' })
+    const { status, rpc } = await mcpCall(bearerApp(), 'get_active_workout')
+    expect(status).toBe(200)
+    expect(rpc.result?.isError).toBeFalsy()
+    expect(rpc.result?.content?.[0]?.text).toBe('no active workout')
+  })
+
+  it('get_active_workout ignores another lifter\'s open workout', async () => {
+    await seedUser(); await seedUser(OTHER_USER)
+    await seedWorkout(OTHER_USER.id)
+    const { rpc } = await mcpCall(bearerApp(), 'get_active_workout')
+    expect(rpc.result?.content?.[0]?.text).toBe('no active workout')
+  })
+})
+
+const textOf = (rpc: McpRpcResponse) => rpc.result?.content?.[0]?.text ?? ''
+
+const countRows = async (sql: string, ...binds: unknown[]) =>
+  (await env.DB.prepare(sql).bind(...binds).first<{ n: number }>())!.n
+
+const setExists = (id: number) => countRows('SELECT COUNT(*) AS n FROM sets WHERE id = ?', id)
+const workoutExists = (id: number) => countRows('SELECT COUNT(*) AS n FROM workouts WHERE id = ?', id)
+const setsInWorkout = (id: number) =>
+  countRows('SELECT COUNT(*) AS n FROM sets WHERE workout_id = ?', id)
+
+/** Custom exercises survive resetWorkoutData; clear them so UNIQUE(name, created_by) is fresh. */
+async function resetAll(): Promise<void> {
+  await resetWorkoutData()
+  await env.DB.prepare('DELETE FROM exercises WHERE created_by IS NOT NULL').run()
+}
+
+const startWorkout = async (app = bearerApp()) =>
+  toolJson<{ workout: WorkoutSummary }>((await mcpCall(app, 'start_workout')).rpc).workout
+
+const logSet = async (app: ReturnType<typeof bearerApp>, args: object) =>
+  toolJson<SetRow>((await mcpCall(app, 'log_set', args)).rpc)
+
+describe('MCP write tools', () => {
+  beforeEach(resetAll)
+
+  it('runs a whole workout through the tools: start → log → finish → edit → delete', async () => {
+    await seedUser()
+    const app = bearerApp()
+
+    const workout = await startWorkout(app)
+    expect(workout).toMatchObject({ endedAt: null, setCount: 0, totalVolume: 0 })
+    expect(await workoutExists(workout.id)).toBe(1)
+
+    const s1 = await logSet(app, { workoutId: workout.id, exerciseId: 1, reps: 10, weight: 100 })
+    const s2 = await logSet(app, { workoutId: workout.id, exerciseId: 1, reps: 8, weight: 100 })
+    expect([s1.setNumber, s2.setNumber]).toEqual([1, 2])
+    expect(s1.exerciseName).toBeTruthy()
+    expect(s1.createdAt).toMatch(/Z$/)
+
+    const detail = toolJson<WorkoutDetail>(
+      (await mcpCall(app, 'get_workout', { workoutId: workout.id })).rpc,
+    )
+    expect(detail).toMatchObject({ setCount: 2, exerciseCount: 1, totalVolume: 1800 })
+
+    const finished = toolJson<{ workout: WorkoutSummary }>(
+      (await mcpCall(app, 'finish_workout', { workoutId: workout.id })).rpc,
+    ).workout
+    expect(finished.endedAt).toMatch(/Z$/)
+    expect(finished).toMatchObject({ id: workout.id, setCount: 2, totalVolume: 1800 })
+
+    const edited = toolJson<SetRow>(
+      (await mcpCall(app, 'update_set', { setId: s2.id, reps: 6, weight: 110 })).rpc,
+    )
+    expect(edited).toMatchObject({ id: s2.id, setNumber: 2, reps: 6, weight: 110 })
+
+    // delete_set: preview must not touch D1.
+    const setPreview = await mcpCall(app, 'delete_set', { setId: s2.id })
+    expect(setPreview.status).toBe(200)
+    expect(setPreview.rpc.result?.isError).toBeFalsy()
+    expect(textOf(setPreview.rpc).startsWith('PREVIEW — would delete:')).toBe(true)
+    expect(textOf(setPreview.rpc)).toContain(`"id":${s2.id}`)
+    expect(textOf(setPreview.rpc)).toContain('"reps":6')
+    expect(textOf(setPreview.rpc)).toContain('confirm: true')
+    expect(await setExists(s2.id)).toBe(1)
+
+    const setDeleted = toolJson<{ deleted: SetRow }>(
+      (await mcpCall(app, 'delete_set', { setId: s2.id, confirm: true })).rpc,
+    )
+    expect(setDeleted.deleted).toMatchObject({ id: s2.id, reps: 6, weight: 110 })
+    expect(await setExists(s2.id)).toBe(0)
+    expect(await setExists(s1.id)).toBe(1)
+
+    // delete_workout: preview shows the summary (set count + volume) and mutates nothing.
+    const wPreview = await mcpCall(app, 'delete_workout', { workoutId: workout.id })
+    expect(wPreview.rpc.result?.isError).toBeFalsy()
+    expect(textOf(wPreview.rpc).startsWith('PREVIEW — would delete:')).toBe(true)
+    expect(textOf(wPreview.rpc)).toContain('"setCount":1')
+    expect(textOf(wPreview.rpc)).toContain('"totalVolume":1000')
+    expect(textOf(wPreview.rpc)).toContain('confirm: true')
+    expect(await workoutExists(workout.id)).toBe(1)
+    expect(await setsInWorkout(workout.id)).toBe(1)
+
+    const wDeleted = toolJson<{ deleted: WorkoutSummary }>(
+      (await mcpCall(app, 'delete_workout', { workoutId: workout.id, confirm: true })).rpc,
+    )
+    expect(wDeleted.deleted).toMatchObject({ id: workout.id, setCount: 1, totalVolume: 1000 })
+    expect(await workoutExists(workout.id)).toBe(0)
+    expect(await setsInWorkout(workout.id)).toBe(0)   // cascade
+  })
+
+  it('start_workout conflicts with an already-open workout and names it', async () => {
+    await seedUser()
+    const app = bearerApp()
+    const first = await startWorkout(app)
+    const second = await mcpCall(app, 'start_workout')
+    expectToolError(second, 'a workout is already in progress')
+    expect(textOf(second.rpc)).toContain(`"id":${first.id}`)
+    expect(await countRows('SELECT COUNT(*) AS n FROM workouts WHERE user_id = ?', TEST_USER.id))
+      .toBe(1)
+  })
+
+  it('start_workout matches POST /api/workouts and shows up as the active workout', async () => {
+    await seedUser()
+    const workout = await startWorkout()
+    const http = await (await authedApp().request('/api/workouts?active=true', {}, env))
+      .json<WorkoutListResponse>()
+    expect(http.workouts[0]).toEqual(workout)
+  })
+
+  it('log_set refuses a finished workout, an unknown exercise, and out-of-range reps', async () => {
+    await seedUser()
+    const app = bearerApp()
+    const done = await seedWorkout(TEST_USER.id, { endedAt: '2026-07-30T11:00:00.000Z' })
+    expectToolError(
+      await mcpCall(app, 'log_set', { workoutId: done, exerciseId: 1, reps: 5, weight: 100 }),
+      'workout is finished',
+    )
+
+    const open = await seedWorkout(TEST_USER.id)
+    expectToolError(
+      await mcpCall(app, 'log_set', { workoutId: open, exerciseId: 999999, reps: 5, weight: 100 }),
+      'unknown exercise',
+    )
+    expectToolError(
+      await mcpCall(app, 'log_set', { workoutId: 999999, exerciseId: 1, reps: 5, weight: 100 }),
+      'not found',
+    )
+
+    // zod bounds are the HTTP route's: reps >= 1, weight >= 0.
+    const zero = await mcpCall(app, 'log_set', { workoutId: open, exerciseId: 1, reps: 0, weight: 100 })
+    expect(zero.status).toBe(200)
+    expect(zero.rpc.error).toBeUndefined()
+    expect(zero.rpc.result?.isError).toBe(true)
+    expect(textOf(zero.rpc)).toContain('reps')
+    expect(await setsInWorkout(open)).toBe(0)
+
+    const negative = await mcpCall(app, 'log_set', { workoutId: open, exerciseId: 1, reps: 5, weight: -1 })
+    expect(negative.rpc.result?.isError).toBe(true)
+    expect(await setsInWorkout(open)).toBe(0)
+  })
+
+  it('finish_workout refuses a second finish and an unknown workout', async () => {
+    await seedUser()
+    const app = bearerApp()
+    const w = await startWorkout(app)
+    toolJson<{ workout: WorkoutSummary }>((await mcpCall(app, 'finish_workout', { workoutId: w.id })).rpc)
+    expectToolError(await mcpCall(app, 'finish_workout', { workoutId: w.id }), 'workout already finished')
+    expectToolError(await mcpCall(app, 'finish_workout', { workoutId: 999999 }), 'not found')
+  })
+
+  it('update_set needs at least one field and a set that exists', async () => {
+    await seedUser()
+    const app = bearerApp()
+    const w = await seedWorkout(TEST_USER.id)
+    const sid = await seedSet(w, 1, 1, 10, 100)
+    expectToolError(await mcpCall(app, 'update_set', { setId: sid }), 'invalid body')
+    expectToolError(await mcpCall(app, 'update_set', { setId: 999999, reps: 5 }), 'not found')
+
+    const onlyWeight = toolJson<SetRow>(
+      (await mcpCall(app, 'update_set', { setId: sid, weight: 115 })).rpc,
+    )
+    expect(onlyWeight).toMatchObject({ reps: 10, weight: 115 })
+  })
+
+  it('create_exercise adds a private exercise that log_set can use', async () => {
+    await seedUser(); await seedUser(OTHER_USER)
+    const app = bearerApp()
+    const created = toolJson<Exercise>(
+      (await mcpCall(app, 'create_exercise', { name: 'Meadows Row', muscleGroup: 'back' })).rpc,
+    )
+    expect(created).toMatchObject({ name: 'Meadows Row', muscleGroup: 'back', custom: true, lastSet: null })
+
+    const w = await startWorkout(app)
+    const set = await logSet(app, { workoutId: w.id, exerciseId: created.id, reps: 12, weight: 60 })
+    expect(set.exerciseName).toBe('Meadows Row')
+
+    const theirs = toolJson<{ exercises: Exercise[] }>(
+      (await mcpCall(bearerApp(OTHER_USER.id), 'list_exercises')).rpc,
+    )
+    expect(theirs.exercises.some((e) => e.name === 'Meadows Row')).toBe(false)
+
+    expectToolError(
+      await mcpCall(app, 'create_exercise', { name: 'Meadows Row' }), 'exercise already exists',
+    )
+    const blank = await mcpCall(app, 'create_exercise', { name: '   ' })
+    expect(blank.rpc.result?.isError).toBe(true)
+  })
+
+  it('delete tools report a missing target instead of previewing nothing', async () => {
+    await seedUser()
+    const app = bearerApp()
+    expectToolError(await mcpCall(app, 'delete_set', { setId: 999999 }), 'not found')
+    expectToolError(await mcpCall(app, 'delete_workout', { workoutId: 999999 }), 'not found')
+    expectToolError(await mcpCall(app, 'delete_set', { setId: 999999, confirm: true }), 'not found')
+  })
+
+  it('no write tool touches another lifter\'s rows', async () => {
+    await seedUser(); await seedUser(OTHER_USER)
+    const mine = await seedWorkout(TEST_USER.id)
+    const mySet = await seedSet(mine, 1, 1, 10, 100)
+    const intruder = bearerApp(OTHER_USER.id)
+
+    expectToolError(
+      await mcpCall(intruder, 'log_set', { workoutId: mine, exerciseId: 1, reps: 5, weight: 50 }),
+      'forbidden',
+    )
+    expectToolError(await mcpCall(intruder, 'finish_workout', { workoutId: mine }), 'forbidden')
+    expectToolError(await mcpCall(intruder, 'update_set', { setId: mySet, reps: 1 }), 'forbidden')
+    expectToolError(await mcpCall(intruder, 'delete_set', { setId: mySet }), 'forbidden')
+    expectToolError(await mcpCall(intruder, 'delete_set', { setId: mySet, confirm: true }), 'forbidden')
+    expectToolError(await mcpCall(intruder, 'delete_workout', { workoutId: mine }), 'forbidden')
+    expectToolError(
+      await mcpCall(intruder, 'delete_workout', { workoutId: mine, confirm: true }), 'forbidden',
+    )
+
+    // Everything of mine survived, untouched.
+    expect(await workoutExists(mine)).toBe(1)
+    expect(await setsInWorkout(mine)).toBe(1)
+    const row = await env.DB.prepare('SELECT reps, ended_at FROM sets s JOIN workouts w ON w.id = s.workout_id WHERE s.id = ?')
+      .bind(mySet).first<{ reps: number; ended_at: string | null }>()
+    expect(row).toMatchObject({ reps: 10, ended_at: null })
+
+    // My open workout is no obstacle to theirs, and their exercise stays theirs.
+    const theirWorkout = await startWorkout(intruder)
+    expect(theirWorkout.id).not.toBe(mine)
+    toolJson<Exercise>((await mcpCall(intruder, 'create_exercise', { name: 'Jefferson Curl' })).rpc)
+    const minesList = toolJson<{ exercises: Exercise[] }>((await mcpCall(bearerApp(), 'list_exercises')).rpc)
+    expect(minesList.exercises.some((e) => e.name === 'Jefferson Curl')).toBe(false)
   })
 })

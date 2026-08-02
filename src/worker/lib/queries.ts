@@ -82,6 +82,21 @@ export async function listWorkoutPage(
   }
 }
 
+/**
+ * The one workout still open, or null. The unique partial index
+ * `idx_workouts_one_active` caps this at one row per user; the ORDER BY is
+ * belt-and-braces so the newest would win if that index ever went away.
+ */
+export async function loadActiveWorkout(
+  db: D1Database, userId: string,
+): Promise<WorkoutSummary | null> {
+  const { results } = await db.prepare(
+    `${SUMMARY_SQL} WHERE w.user_id = ? AND w.ended_at IS NULL GROUP BY w.id
+       ORDER BY w.started_at DESC, w.id DESC LIMIT 1`,
+  ).bind(userId).all<SummaryRow>()
+  return results.length > 0 ? toSummary(results[0]) : null
+}
+
 export interface WorkoutOwnerRow { id: number; user_id: string; ended_at: string | null }
 
 /** Ownership probe: callers turn a null into 404 and a foreign `user_id` into 403. */
@@ -121,6 +136,58 @@ export async function loadWorkoutDetail(
     groups.set(r.exercise_id, g)
   }
   return { ...summary, exercises: [...groups.values()] }
+}
+
+export interface OwnedSetRow {
+  id: number; workout_id: number; exercise_id: number; exercise_name: string;
+  set_number: number; reps: number; weight: number; created_at: string; owner: string
+}
+
+/** Ownership probe for a set: null → 404, a foreign `owner` → 403. */
+export async function loadOwnedSet(db: D1Database, setId: number): Promise<OwnedSetRow | null> {
+  return await db.prepare(
+    `SELECT s.id, s.workout_id, s.exercise_id, e.name AS exercise_name,
+            s.set_number, s.reps, s.weight, s.created_at, w.user_id AS owner
+     FROM sets s JOIN workouts w ON w.id = s.workout_id JOIN exercises e ON e.id = s.exercise_id
+     WHERE s.id = ?`,
+  ).bind(setId).first<OwnedSetRow>()
+}
+
+export const toSetRow = (r: OwnedSetRow): SetRow => ({
+  id: r.id, exerciseId: r.exercise_id, exerciseName: r.exercise_name,
+  setNumber: r.set_number, reps: r.reps, weight: r.weight, createdAt: r.created_at,
+})
+
+/**
+ * Appends a set to a workout, numbering it per exercise. Callers must have
+ * already checked that the workout is theirs and still open.
+ *
+ * Null means the exercise doesn't exist or belongs to someone else — the
+ * caller's "unknown exercise" case.
+ */
+export async function insertSet(
+  db: D1Database, userId: string, workoutId: number,
+  exerciseId: number, reps: number, weight: number,
+): Promise<SetRow | null> {
+  const exercise = await db.prepare(
+    'SELECT id, name FROM exercises WHERE id = ? AND (created_by IS NULL OR created_by = ?)',
+  ).bind(exerciseId, userId).first<{ id: number; name: string }>()
+  if (!exercise) return null
+
+  const r = await db.prepare(
+    `INSERT INTO sets (workout_id, exercise_id, set_number, reps, weight)
+     VALUES (?1, ?2, (SELECT COALESCE(MAX(set_number), 0) + 1 FROM sets WHERE workout_id = ?1 AND exercise_id = ?2), ?3, ?4)`,
+  ).bind(workoutId, exerciseId, reps, weight).run()
+
+  const row = await db.prepare(
+    'SELECT id, exercise_id, set_number, reps, weight, created_at FROM sets WHERE id = ?',
+  ).bind(r.meta.last_row_id).first<{
+    id: number; exercise_id: number; set_number: number; reps: number; weight: number; created_at: string
+  }>()
+  return {
+    id: row!.id, exerciseId: row!.exercise_id, exerciseName: exercise.name,
+    setNumber: row!.set_number, reps: row!.reps, weight: row!.weight, createdAt: row!.created_at,
+  }
 }
 
 export async function lifetimeStats(db: D1Database, userId: string): Promise<ExerciseStat[]> {

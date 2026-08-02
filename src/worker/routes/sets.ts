@@ -2,28 +2,9 @@ import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import type { AppEnv } from '../app'
-import type { SetRow } from '../../shared/api-types'
+import { loadOwnedSet, toSetRow } from '../lib/queries'
 
 const sets = new Hono<AppEnv>()
-
-interface OwnedSetRow {
-  id: number; workout_id: number; exercise_id: number; exercise_name: string;
-  set_number: number; reps: number; weight: number; created_at: string; owner: string
-}
-
-async function loadOwnedSet(db: D1Database, setId: number): Promise<OwnedSetRow | null> {
-  return await db.prepare(
-    `SELECT s.id, s.workout_id, s.exercise_id, e.name AS exercise_name,
-            s.set_number, s.reps, s.weight, s.created_at, w.user_id AS owner
-     FROM sets s JOIN workouts w ON w.id = s.workout_id JOIN exercises e ON e.id = s.exercise_id
-     WHERE s.id = ?`,
-  ).bind(setId).first<OwnedSetRow>()
-}
-
-const toSetRow = (r: OwnedSetRow): SetRow => ({
-  id: r.id, exerciseId: r.exercise_id, exerciseName: r.exercise_name,
-  setNumber: r.set_number, reps: r.reps, weight: r.weight, createdAt: r.created_at,
-})
 
 const patchSchema = z.object({
   reps: z.number().int().min(1).max(1000).optional(),

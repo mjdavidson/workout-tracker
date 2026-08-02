@@ -3,10 +3,8 @@ import type { Context } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import type { AppEnv } from '../app'
-import type { SetRow } from '../../shared/api-types'
 import {
-  SUMMARY_SQL, type SummaryRow, listWorkoutPage, loadSummary, loadWorkoutDetail,
-  loadWorkoutOwner, toSummary,
+  insertSet, listWorkoutPage, loadActiveWorkout, loadSummary, loadWorkoutDetail, loadWorkoutOwner,
 } from '../lib/queries'
 
 const workouts = new Hono<AppEnv>()
@@ -47,11 +45,8 @@ workouts.post('/workouts', async (c) => {
 workouts.get('/workouts', async (c) => {
   const userId = c.get('user').id
   if (c.req.query('active') === 'true') {
-    const { results } = await c.env.DB.prepare(
-      `${SUMMARY_SQL} WHERE w.user_id = ? AND w.ended_at IS NULL GROUP BY w.id
-       ORDER BY w.started_at DESC, w.id DESC LIMIT 1`,
-    ).bind(userId).all<SummaryRow>()
-    return c.json({ workouts: results.map(toSummary), page: 1, hasMore: false })
+    const active = await loadActiveWorkout(c.env.DB, userId)
+    return c.json({ workouts: active ? [active] : [], page: 1, hasMore: false })
   }
   const page = Math.max(1, Number.parseInt(c.req.query('page') ?? '1', 10) || 1)
   return c.json(await listWorkoutPage(c.env.DB, userId, page))
@@ -62,7 +57,10 @@ workouts.get('/workouts/:id', async (c) => {
   const owned = await requireOwned(c, id)
   if ('error' in owned) return owned.error
 
-  return c.json((await loadWorkoutDetail(c.env.DB, c.get('user').id, id))!)
+  // Not `!`: the workout can vanish between the ownership probe and the read.
+  const detail = await loadWorkoutDetail(c.env.DB, c.get('user').id, id)
+  if (!detail) return c.json({ error: 'not found' }, 404)
+  return c.json(detail)
 })
 
 const patchSchema = z.object({
@@ -114,26 +112,8 @@ workouts.post('/workouts/:id/sets', zValidator('json', setSchema, (result, c) =>
   if (owned.row.ended_at !== null) return c.json({ error: 'workout is finished' }, 409)
 
   const { exerciseId, reps, weight } = c.req.valid('json')
-  const userId = c.get('user').id
-  const exercise = await c.env.DB.prepare(
-    'SELECT id, name FROM exercises WHERE id = ? AND (created_by IS NULL OR created_by = ?)',
-  ).bind(exerciseId, userId).first<{ id: number; name: string }>()
-  if (!exercise) return c.json({ error: 'unknown exercise' }, 400)
-
-  const r = await c.env.DB.prepare(
-    `INSERT INTO sets (workout_id, exercise_id, set_number, reps, weight)
-     VALUES (?1, ?2, (SELECT COALESCE(MAX(set_number), 0) + 1 FROM sets WHERE workout_id = ?1 AND exercise_id = ?2), ?3, ?4)`,
-  ).bind(id, exerciseId, reps, weight).run()
-
-  const row = await c.env.DB.prepare(
-    'SELECT id, exercise_id, set_number, reps, weight, created_at FROM sets WHERE id = ?',
-  ).bind(r.meta.last_row_id).first<{
-    id: number; exercise_id: number; set_number: number; reps: number; weight: number; created_at: string
-  }>()
-  const set: SetRow = {
-    id: row!.id, exerciseId: row!.exercise_id, exerciseName: exercise.name,
-    setNumber: row!.set_number, reps: row!.reps, weight: row!.weight, createdAt: row!.created_at,
-  }
+  const set = await insertSet(c.env.DB, c.get('user').id, id, exerciseId, reps, weight)
+  if (!set) return c.json({ error: 'unknown exercise' }, 400)
   return c.json(set, 201)
 })
 
