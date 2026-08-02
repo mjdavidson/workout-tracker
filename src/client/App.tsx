@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import type { Me } from '../shared/api-types'
 import { ApiRequestError, api } from './api'
+import Home from './pages/Home'
 import Login from './pages/Login'
 
 function Placeholder({ name }: { name: string }) {
@@ -37,7 +38,7 @@ export default function App() {
   return (
     <div className="shell">
       <Routes>
-        <Route path="/" element={<Placeholder name="Home" />} />
+        <Route path="/" element={<Home me={me} />} />
         <Route path="/workout/:id" element={<Placeholder name="Active workout" />} />
         <Route path="/history/:id" element={<Placeholder name="Workout detail" />} />
         <Route path="/stats" element={<Placeholder name="Stats" />} />
