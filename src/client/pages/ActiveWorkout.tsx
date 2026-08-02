@@ -69,13 +69,18 @@ export default function ActiveWorkout({ me }: { me: Me }) {
   const logSet = async () => {
     if (!current || !detail) return
     setBusy(true); setError(null)
+    let logged = false
     try {
       const set = await api.logSet(workoutId, current.id, reps, weight)
+      logged = true
+      setReps(set.reps); setWeight(set.weight) // keep values for the next set
       // refresh detail so groups/volume stay server-accurate
       setDetail(await api.workout(workoutId))
-      setReps(set.reps); setWeight(set.weight) // keep values for the next set
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not log set — your numbers are kept, try again.')
+      const suffix = err instanceof Error && err.message ? ` (${err.message})` : ''
+      setError(logged
+        ? `Set saved — the list just didn't refresh. It will appear when the screen reloads; do NOT log it again.${suffix}`
+        : `Could not log set — your numbers are kept, try again.${suffix}`)
     } finally { setBusy(false) }
   }
 
