@@ -51,7 +51,7 @@ export default function Stats({ me }: { me: Me }) {
             <span style={{ textAlign: 'left' }}>
               <strong>{s.exerciseName}</strong>
               <br />
-              <span className="muted">{s.totalSets} sets{s.lastPerformedAt ? ` · last ${fmtDate(s.lastPerformedAt)}` : ''}</span>
+              <span className="muted">{s.totalSets} sets{s.lastPerformedAt ? ` · last ${fmtDate(s.lastPerformedAt)}` : ''}</span>
             </span>
             <span className="volume-big">{fmtVolume(s.totalVolume, me.unit)}</span>
           </button>

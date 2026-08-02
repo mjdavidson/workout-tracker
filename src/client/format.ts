@@ -1,5 +1,7 @@
+//   (non-breaking space) keeps a number and its unit on one line —
+// text may wrap between stats, never inside one.
 export function fmtVolume(n: number, unit: 'lb' | 'kg'): string {
-  return `${Math.round(n).toLocaleString()} ${unit}`
+  return `${Math.round(n).toLocaleString()} ${unit}`
 }
 
 export function fmtDate(iso: string): string {
@@ -13,7 +15,7 @@ export function fmtTime(iso: string): string {
 }
 
 export function fmtDuration(startIso: string, endIso: string | null): string {
-  if (!endIso) return 'in progress'
+  if (!endIso) return 'in progress'
   const mins = Math.max(1, Math.round((Date.parse(endIso) - Date.parse(startIso)) / 60000))
-  return mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${mins % 60}m`
+  return mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h ${mins % 60}m`
 }

@@ -70,7 +70,8 @@ export default function Home({ me }: { me: Me }) {
                 <strong>{fmtDate(w.startedAt)}</strong>
                 <br />
                 <span className="muted">
-                  {w.exerciseCount} exercises · {w.setCount} sets · {fmtDuration(w.startedAt, w.endedAt)}
+                  {`${w.exerciseCount} exercises · ${w.setCount} sets · `}
+                  {fmtDuration(w.startedAt, w.endedAt)}
                 </span>
               </span>
               <span className="volume-big">{fmtVolume(w.totalVolume, me.unit)}</span>
