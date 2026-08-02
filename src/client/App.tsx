@@ -5,10 +5,8 @@ import { ApiRequestError, api } from './api'
 import ActiveWorkout from './pages/ActiveWorkout'
 import Home from './pages/Home'
 import Login from './pages/Login'
-
-function Placeholder({ name }: { name: string }) {
-  return <main className="page"><p>{name} coming soon</p></main>
-}
+import Stats from './pages/Stats'
+import WorkoutDetail from './pages/WorkoutDetail'
 
 export default function App() {
   const [me, setMe] = useState<Me | null>(null)
@@ -41,8 +39,8 @@ export default function App() {
       <Routes>
         <Route path="/" element={<Home me={me} />} />
         <Route path="/workout/:id" element={<ActiveWorkout me={me} />} />
-        <Route path="/history/:id" element={<Placeholder name="Workout detail" />} />
-        <Route path="/stats" element={<Placeholder name="Stats" />} />
+        <Route path="/history/:id" element={<WorkoutDetail me={me} />} />
+        <Route path="/stats" element={<Stats me={me} />} />
       </Routes>
       <nav className="tabbar">
         <NavLink to="/" end>Home</NavLink>
