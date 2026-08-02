@@ -12,7 +12,8 @@
     "build": "vite build",
     "check": "tsc -b && tsc -p test/tsconfig.json && vite build",
     "types": "wrangler types",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "icons": "node scripts/gen-icons.mjs"
   },
   "keywords": [],
   "author": "",
