@@ -114,6 +114,10 @@ export function buildMcpServer(env: Env, userId: string): McpServer {
       + 'Says so plainly when nothing is open.',
     inputSchema: z.object({}),
   }, async () => {
+    // Deliberate divergence from "payloads are the HTTP JSON verbatim": the route
+    // wraps this in a one-item list response, which reads as noise to a model.
+    // A bare summary — and plain text, not an error, when nothing is open — is
+    // the ergonomic shape here. Don't "fix" it back into the list envelope.
     const active = await loadActiveWorkout(db, userId)
     return active ? json(active) : text('no active workout')
   })

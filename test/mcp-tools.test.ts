@@ -428,6 +428,25 @@ describe('MCP write tools', () => {
     expect(blank.rpc.result?.isError).toBe(true)
   })
 
+  it('log_set cannot reach another lifter\'s private exercise', async () => {
+    await seedUser(); await seedUser(OTHER_USER)
+    const mine = toolJson<Exercise>(
+      (await mcpCall(bearerApp(), 'create_exercise', { name: 'A Private Movement' })).rpc,
+    )
+
+    // Knowing the id is not enough: insertSet's visibility clause is what keeps
+    // the exercise — and its name — out of the other lifter's sets.
+    const intruder = bearerApp(OTHER_USER.id)
+    const theirWorkout = await startWorkout(intruder)
+    expectToolError(
+      await mcpCall(intruder, 'log_set', {
+        workoutId: theirWorkout.id, exerciseId: mine.id, reps: 5, weight: 50,
+      }),
+      'unknown exercise',
+    )
+    expect(await setsInWorkout(theirWorkout.id)).toBe(0)
+  })
+
   it('delete tools report a missing target instead of previewing nothing', async () => {
     await seedUser()
     const app = bearerApp()
