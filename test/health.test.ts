@@ -1,11 +1,6 @@
 import { env } from 'cloudflare:workers'
 import { describe, expect, it } from 'vitest'
-import { createApp } from '../src/worker/app'
-import type { SessionUser } from '../src/worker/auth/types'
-
-const USER: SessionUser = { id: 'user_test_1', email: 'test@example.com', name: 'Test User' }
-const authedApp = () => createApp(async () => ({ user: USER }))
-const anonApp = () => createApp(async () => null)
+import { anonApp, authedApp } from './helpers'
 
 describe('GET /api/health', () => {
   it('returns ok for an authenticated session', async () => {

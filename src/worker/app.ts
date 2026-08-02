@@ -1,8 +1,10 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
+import type { BearerVerifier } from './auth/bearer'
 import authRoutes from './auth/routes'
 import type { SessionUser, SessionVerifier } from './auth/types'
+import { createMcpRoutes } from './mcp/routes'
 import exercises from './routes/exercises'
 import me from './routes/me'
 import sets from './routes/sets'
@@ -14,11 +16,14 @@ export type AppEnv = {
   Variables: { user: SessionUser }
 }
 
-export function createApp(verify: SessionVerifier) {
+export function createApp(verify: SessionVerifier, verifyBearer: BearerVerifier) {
   const app = new Hono<AppEnv>()
 
   // Mounted before the /api/* middleware: auth routes must not require a session.
   app.route('/', authRoutes)
+  // Likewise MCP: /mcp carries its own bearer gate and the well-known metadata
+  // must stay publicly readable.
+  app.route('/', createMcpRoutes(verifyBearer))
 
   app.use('/api/*', async (c, next) => {
     const result = await verify(getCookie(c, 'wos-session'), c.env)

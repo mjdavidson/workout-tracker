@@ -4,5 +4,6 @@ declare namespace Cloudflare {
     WORKOS_API_KEY: string
     WORKOS_CLIENT_ID: string
     WORKOS_COOKIE_PASSWORD: string
+    AUTHKIT_DOMAIN: string
   }
 }

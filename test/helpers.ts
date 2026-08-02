@@ -1,13 +1,18 @@
 import { env } from 'cloudflare:workers'
 import { createApp } from '../src/worker/app'
+import type { BearerVerifier } from '../src/worker/auth/bearer'
 import type { SessionUser } from '../src/worker/auth/types'
 
 export const TEST_USER: SessionUser = { id: 'user_test_1', email: 'test@example.com', name: 'Test User' }
 export const OTHER_USER: SessionUser = { id: 'user_test_2', email: 'other@example.com', name: 'Other' }
 
+/** Stand-in for the real AuthKit JWT verifier (Task 2): only 'Bearer test-token' passes. */
+export const fakeBearer = (userId = TEST_USER.id): BearerVerifier =>
+  async (h) => (h === 'Bearer test-token' ? { userId } : null)
+
 export const authedApp = (user: SessionUser = TEST_USER) =>
-  createApp(async () => ({ user }))
-export const anonApp = () => createApp(async () => null)
+  createApp(async () => ({ user }), fakeBearer(user.id))
+export const anonApp = () => createApp(async () => null, fakeBearer())
 
 export async function seedUser(user: SessionUser = TEST_USER): Promise<void> {
   await env.DB.prepare('INSERT OR IGNORE INTO users (id, email, name) VALUES (?, ?, ?)')

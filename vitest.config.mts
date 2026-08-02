@@ -16,6 +16,7 @@ export default defineConfig(async () => {
             WORKOS_API_KEY: 'sk_test_dummy',
             WORKOS_CLIENT_ID: 'client_test_dummy',
             WORKOS_COOKIE_PASSWORD: 'test-cookie-password-32-chars-min!!',
+            AUTHKIT_DOMAIN: 'test.authkit.app',
           },
         },
       }),

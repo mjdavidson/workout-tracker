@@ -3,3 +3,6 @@
 WORKOS_API_KEY="sk_test_..."
 WORKOS_CLIENT_ID="client_..."
 WORKOS_COOKIE_PASSWORD=""
+# AUTHKIT_DOMAIN: the AuthKit hostname for that same environment (Dashboard →
+# Authentication → AuthKit). Authorization server for the /mcp OAuth flow.
+AUTHKIT_DOMAIN="your-app-staging.authkit.app"

@@ -6,6 +6,8 @@ interface WorkOSSecrets {
   WORKOS_API_KEY: string
   WORKOS_CLIENT_ID: string
   WORKOS_COOKIE_PASSWORD: string
+  /** AuthKit hostname, e.g. "example-staging.authkit.app" — the MCP authorization server. */
+  AUTHKIT_DOMAIN: string
 }
 
 declare namespace Cloudflare {
