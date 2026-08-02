@@ -2,17 +2,9 @@ import { Hono } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import type { AppEnv } from '../app'
-import type { Me } from '../../shared/api-types'
+import { loadMe } from '../lib/queries'
 
 const me = new Hono<AppEnv>()
-
-async function loadMe(db: D1Database, userId: string): Promise<Me | null> {
-  const row = await db
-    .prepare('SELECT id, email, name, unit FROM users WHERE id = ?')
-    .bind(userId)
-    .first<{ id: string; email: string; name: string | null; unit: 'lb' | 'kg' }>()
-  return row ?? null
-}
 
 me.get('/me', async (c) => {
   const profile = await loadMe(c.env.DB, c.get('user').id)

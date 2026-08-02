@@ -24,6 +24,8 @@ export default defineConfig(async () => {
     test: {
       setupFiles: ['./test/apply-migrations.ts'],
       include: ['test/**/*.test.ts'],
+      // A spy left installed by a failing assertion must not leak into the next test.
+      restoreMocks: true,
     },
   }
 })

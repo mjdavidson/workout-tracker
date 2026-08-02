@@ -87,13 +87,17 @@ describe('/mcp bearer gate', () => {
     expect(res.status).toBe(401)
   })
 
-  it('lets a valid bearer through to the not-yet-mounted handler', async () => {
+  it('lets a valid bearer through to the MCP handler', async () => {
     const res = await anonApp().request('/mcp', {
       method: 'POST',
-      headers: { Authorization: 'Bearer test-token' },
+      headers: {
+        Authorization: 'Bearer test-token',
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
     }, env)
-    expect(res.status).toBe(501)
-    expect(await res.json()).toEqual({ error: 'mcp handler not mounted yet' })
+    expect(res.status).toBe(200)
     expect(res.headers.get('WWW-Authenticate')).toBeNull()
   })
 })

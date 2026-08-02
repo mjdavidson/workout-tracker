@@ -1,7 +1,9 @@
+import { createMcpHandler } from '@modelcontextprotocol/server'
 import { Hono } from 'hono'
 import type { AppEnv } from '../app'
 import type { BearerVerifier } from '../auth/bearer'
 import { protectedResourceMetadata, wwwAuthenticate } from './metadata'
+import { buildMcpServer } from './server'
 
 export function createMcpRoutes(verifyBearer: BearerVerifier) {
   const mcp = new Hono<AppEnv>()
@@ -20,7 +22,9 @@ export function createMcpRoutes(verifyBearer: BearerVerifier) {
       // the status + resource_metadata pointer to start the OAuth dance.
       return c.json({ error: 'unauthorized' }, 401, { 'WWW-Authenticate': wwwAuthenticate(origin) })
     }
-    return c.json({ error: 'mcp handler not mounted yet' }, 501) // Task 3 replaces
+    // Stateless: a new server per request, so nothing leaks between users. The
+    // handler answers session-era GET/DELETE with its own 405.
+    return createMcpHandler(() => buildMcpServer(c.env, auth.userId)).fetch(c.req.raw)
   })
 
   return mcp

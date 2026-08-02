@@ -3,37 +3,17 @@ import type { Context } from 'hono'
 import { zValidator } from '@hono/zod-validator'
 import { z } from 'zod'
 import type { AppEnv } from '../app'
-import type { SetRow, WorkoutDetail, WorkoutExerciseGroup, WorkoutSummary } from '../../shared/api-types'
+import type { SetRow } from '../../shared/api-types'
+import {
+  SUMMARY_SQL, type SummaryRow, listWorkoutPage, loadSummary, loadWorkoutDetail,
+  loadWorkoutOwner, toSummary,
+} from '../lib/queries'
 
 const workouts = new Hono<AppEnv>()
 
-interface SummaryRow {
-  id: number; started_at: string; ended_at: string | null; note: string | null;
-  exercise_count: number; set_count: number; total_volume: number
-}
-
-const toSummary = (r: SummaryRow): WorkoutSummary => ({
-  id: r.id, startedAt: r.started_at, endedAt: r.ended_at, note: r.note,
-  exerciseCount: r.exercise_count, setCount: r.set_count, totalVolume: r.total_volume,
-})
-
-const SUMMARY_SQL = `
-  SELECT w.id, w.started_at, w.ended_at, w.note,
-         COUNT(DISTINCT s.exercise_id) AS exercise_count,
-         COUNT(s.id)                   AS set_count,
-         COALESCE(SUM(s.reps * s.weight), 0) AS total_volume
-  FROM workouts w LEFT JOIN sets s ON s.workout_id = w.id`
-
-async function loadSummary(db: D1Database, userId: string, id: number): Promise<WorkoutSummary | null> {
-  const row = await db.prepare(`${SUMMARY_SQL} WHERE w.user_id = ? AND w.id = ? GROUP BY w.id`)
-    .bind(userId, id).first<SummaryRow>()
-  return row ? toSummary(row) : null
-}
-
 /** 404 if missing, 403 if owned by someone else, else the row. */
 async function requireOwned(c: Context<AppEnv>, id: number) {
-  const row = await c.env.DB.prepare('SELECT id, user_id, ended_at FROM workouts WHERE id = ?')
-    .bind(id).first<{ id: number; user_id: string; ended_at: string | null }>()
+  const row = await loadWorkoutOwner(c.env.DB, id)
   if (!row) return { error: c.json({ error: 'not found' }, 404) } as const
   if (row.user_id !== c.get('user').id) return { error: c.json({ error: 'forbidden' }, 403) } as const
   return { row } as const
@@ -74,16 +54,7 @@ workouts.get('/workouts', async (c) => {
     return c.json({ workouts: results.map(toSummary), page: 1, hasMore: false })
   }
   const page = Math.max(1, Number.parseInt(c.req.query('page') ?? '1', 10) || 1)
-  const PAGE_SIZE = 20
-  const { results } = await c.env.DB.prepare(
-    `${SUMMARY_SQL} WHERE w.user_id = ? GROUP BY w.id
-     ORDER BY w.started_at DESC, w.id DESC LIMIT ? OFFSET ?`,
-  ).bind(userId, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE).all<SummaryRow>()
-  return c.json({
-    workouts: results.slice(0, PAGE_SIZE).map(toSummary),
-    page,
-    hasMore: results.length > PAGE_SIZE,
-  })
+  return c.json(await listWorkoutPage(c.env.DB, userId, page))
 })
 
 workouts.get('/workouts/:id', async (c) => {
@@ -91,30 +62,7 @@ workouts.get('/workouts/:id', async (c) => {
   const owned = await requireOwned(c, id)
   if ('error' in owned) return owned.error
 
-  const summary = (await loadSummary(c.env.DB, c.get('user').id, id))!
-  const { results } = await c.env.DB.prepare(
-    `SELECT s.id, s.exercise_id, e.name AS exercise_name, s.set_number, s.reps, s.weight, s.created_at
-     FROM sets s JOIN exercises e ON e.id = s.exercise_id
-     WHERE s.workout_id = ? ORDER BY s.created_at ASC, s.id ASC`,
-  ).bind(id).all<{
-    id: number; exercise_id: number; exercise_name: string;
-    set_number: number; reps: number; weight: number; created_at: string
-  }>()
-
-  const groups = new Map<number, WorkoutExerciseGroup>()
-  for (const r of results) {
-    const set: SetRow = {
-      id: r.id, exerciseId: r.exercise_id, exerciseName: r.exercise_name,
-      setNumber: r.set_number, reps: r.reps, weight: r.weight, createdAt: r.created_at,
-    }
-    const g = groups.get(r.exercise_id) ??
-      { exerciseId: r.exercise_id, exerciseName: r.exercise_name, volume: 0, sets: [] }
-    g.volume += r.reps * r.weight
-    g.sets.push(set)
-    groups.set(r.exercise_id, g)
-  }
-  const detail: WorkoutDetail = { ...summary, exercises: [...groups.values()] }
-  return c.json(detail)
+  return c.json((await loadWorkoutDetail(c.env.DB, c.get('user').id, id))!)
 })
 
 const patchSchema = z.object({

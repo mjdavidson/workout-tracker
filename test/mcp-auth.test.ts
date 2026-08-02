@@ -56,10 +56,18 @@ async function mint({ iss = ISSUER, aud = RESOURCE, sub = SUB, expiresIn = 300, 
   return jwt.sign(keys.privateKey)
 }
 
+/** A well-formed JSON-RPC envelope, so a pass through the gate reaches the MCP handler. */
+const RPC_HEADERS = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' }
+const RPC_BODY = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+
 const postMcp = (token: string | undefined, overrides: Partial<Env> = {}) =>
   worker.request(
     '/mcp',
-    { method: 'POST', headers: token ? { Authorization: token } : {} },
+    {
+      method: 'POST',
+      headers: token ? { ...RPC_HEADERS, Authorization: token } : RPC_HEADERS,
+      body: RPC_BODY,
+    },
     { ...env, ...overrides },
   )
 
@@ -128,7 +136,7 @@ describe('/mcp with the real verifier wired (worker default export)', () => {
   it('lets a valid AuthKit token past the gate', async () => {
     const res = await postMcp(`Bearer ${await mint()}`)
     expect(res.status).not.toBe(401)
-    expect(res.status).toBe(501) // handler mounts in Task 3
+    expect(res.status).toBe(200) // the mounted MCP handler answered
   })
 
   it('401s a token minted for a different audience', async () => {
@@ -158,10 +166,10 @@ describe('/mcp with the real verifier wired (worker default export)', () => {
     const token = await mint({ aud: 'https://tracker.example.com/mcp' })
     const res = await worker.request(
       'https://tracker.example.com/mcp',
-      { method: 'POST', headers: { Authorization: `Bearer ${token}` } },
+      { method: 'POST', headers: { ...RPC_HEADERS, Authorization: `Bearer ${token}` }, body: RPC_BODY },
       env,
     )
-    expect(res.status).toBe(501)
+    expect(res.status).toBe(200)
   })
 
   it('401s a token that carries no exp claim (a token that never expires)', async () => {
