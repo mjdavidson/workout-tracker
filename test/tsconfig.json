@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.worker.json",
+  "compilerOptions": {
+    "composite": false,
+    "noEmit": true,
+    "types": ["@cloudflare/vitest-pool-workers/types", "./env.d.ts", "../worker-configuration.d.ts"]
+  },
+  "include": ["./**/*.ts", "../src/worker/**/*.ts", "../src/shared/**/*.ts"]
+}
