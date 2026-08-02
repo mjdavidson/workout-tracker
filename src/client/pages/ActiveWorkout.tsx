@@ -114,10 +114,20 @@ export default function ActiveWorkout({ me }: { me: Me }) {
   }
 
   const discard = async () => {
-    if (!window.confirm('Discard this empty workout?')) return
+    // detail.setCount can be stale (a set that saved but whose refresh failed), so the
+    // server decides before the confirm dialog gets to claim the workout is empty.
     setError(null)
-    try { await api.deleteWorkout(workoutId); navigate('/') }
-    catch { setError('Could not discard workout.') }
+    try {
+      const fresh = await api.workout(workoutId)
+      if (fresh.setCount > 0) {
+        setDetail(fresh) // screen corrects itself: Discard disappears, Finish enables
+        setError('This workout has saved sets — nothing was discarded. The list is now up to date.')
+        return
+      }
+      if (!window.confirm('Discard this empty workout?')) return
+      await api.deleteWorkout(workoutId)
+      navigate('/')
+    } catch { setError('Could not discard workout.') }
   }
 
   const finish = async () => {
