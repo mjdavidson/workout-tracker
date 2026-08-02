@@ -15,12 +15,15 @@ export default function Stats({ me }: { me: Me }) {
 
   const toggle = async (exerciseId: number) => {
     if (open === exerciseId) { setOpen(null); setHistory(null); return }
+    setError(null)
     setOpen(exerciseId); setHistory(null)
     try { setHistory(await api.exerciseHistory(exerciseId)) }
-    catch { setError('Could not load history.') }
+    // Collapse the row too: leaving it open would strand a permanent "Loading…".
+    catch { setOpen(null); setError('Could not load history.') }
   }
 
   const changeUnit = async (unit: 'lb' | 'kg') => {
+    setError(null)
     try { await api.setUnit(unit); window.location.reload() }
     catch { setError('Could not change unit.') }
   }

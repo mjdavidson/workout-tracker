@@ -18,20 +18,32 @@ export default function WorkoutDetail({ me }: { me: Me }) {
   useEffect(() => { void reload() }, [workoutId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const editSet = async (setId: number, reps: number, weight: number) => {
-    const nextReps = Number(window.prompt('Reps', String(reps)) ?? reps)
-    const nextWeight = Number(window.prompt(`Weight (${me.unit})`, String(weight)) ?? weight)
-    if (Number.isNaN(nextReps) || Number.isNaN(nextWeight)) return
+    // Cancel aborts the whole edit; blank/garbage input must never reach the
+    // server, which accepts weight 0 as a legitimate value (bodyweight sets).
+    const rawReps = window.prompt('Reps', String(reps))
+    if (rawReps === null) return
+    const rawWeight = window.prompt(`Weight (${me.unit})`, String(weight))
+    if (rawWeight === null) return
+    const nextReps = Number(rawReps)
+    const nextWeight = Number(rawWeight)
+    if (rawReps.trim() === '' || rawWeight.trim() === '' || Number.isNaN(nextReps) || Number.isNaN(nextWeight)) {
+      setError('Set not changed — enter plain numbers for reps and weight.')
+      return
+    }
+    setError(null)
     try { await api.updateSet(setId, { reps: nextReps, weight: nextWeight }); await reload() }
     catch { setError('Could not update set.') }
   }
 
   const removeSet = async (setId: number) => {
+    setError(null)
     try { await api.deleteSet(setId); await reload() }
     catch { setError('Could not delete set.') }
   }
 
   const removeWorkout = async () => {
     if (!window.confirm('Delete this whole workout?')) return
+    setError(null)
     try { await api.deleteWorkout(workoutId); navigate('/') }
     catch { setError('Could not delete workout.') }
   }
