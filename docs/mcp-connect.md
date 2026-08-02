@@ -236,14 +236,20 @@ checks=[
  ("CIMD on", d.get("client_id_metadata_document_supported") is True),
  ("auth method none", "none" in d.get("token_endpoint_auth_methods_supported",[])),
  ("refresh_token grant", "refresh_token" in d.get("grant_types_supported",[])),
+ ("jwks_uri", d.get("jwks_uri")==f"https://{dom}/oauth2/jwks"),
 ]
 [print(("PASS " if ok else "FAIL ")+n) for n,ok in checks]'
 ```
 
-All seven must pass, and the response must come back in **under 10s** (Claude's
+All eight must pass, and the response must come back in **under 10s** (Claude's
 discovery timeout). `CIMD on` + `auth method none` together are what make Claude
 choose CIMD over DCR — that's step 5 of the source checklist, folded in here.
 Also spot-check `/.well-known/openid-configuration` returns 200.
+
+The `jwks_uri` check is not ceremony: `verifyAuthKitBearer` builds
+`https://$AUTHKIT_DOMAIN/oauth2/jwks` itself rather than reading it out of this
+document (see §5). If AuthKit ever moves the path, that check fails here — before
+every token starts failing verification.
 
 ### 5. Authorization flow (browser + AS side)
 
@@ -382,6 +388,11 @@ After deploy, confirm both the Worker host **and** `$AUTHKIT_DOMAIN` are reachab
 from Anthropic's egress range `160.79.104.0/21`. A WAF in front of the IdP breaks
 the flow even when the MCP server itself is reachable. Easiest check: add the
 connector on claude.ai and watch it complete the flow.
+
+Then re-run steps 1, 2, 3 and 7 with `export BASE=https://<deployed-origin>`:
+asset routing (`run_worker_first`) is evaluated by a different code path in
+production than under `vite dev`, so `/mcp` and `/.well-known/*` passing locally
+does not prove they aren't swallowed by the SPA fallback once deployed.
 
 ### Skipped: scope step-up
 

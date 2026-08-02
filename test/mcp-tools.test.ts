@@ -238,6 +238,34 @@ describe('MCP read tools', () => {
     const { rpc } = await mcpCall(bearerApp(), 'get_active_workout')
     expect(rpc.result?.content?.[0]?.text).toBe('no active workout')
   })
+
+  it('the workout listings show mine and only mine', async () => {
+    await seedUser(); await seedUser(OTHER_USER)
+    const mine = await seedWorkout(TEST_USER.id, {
+      startedAt: '2026-07-20T10:00:00.000Z', endedAt: '2026-07-20T11:00:00.000Z',
+    })
+    await seedSet(mine, 1, 1, 5, 100)
+    // Theirs bracket mine in time, so an unscoped query would interleave them.
+    const theirsFinished = await seedWorkout(OTHER_USER.id, {
+      startedAt: '2026-07-21T10:00:00.000Z', endedAt: '2026-07-21T11:00:00.000Z',
+    })
+    await seedSet(theirsFinished, 1, 1, 20, 400)
+    const theirsActive = await seedWorkout(OTHER_USER.id, { startedAt: '2026-07-19T10:00:00.000Z' })
+
+    const list = toolJson<WorkoutListResponse>((await mcpCall(bearerApp(), 'list_workouts')).rpc)
+    expect(list.workouts.map((w) => w.id)).toEqual([mine])
+    expect(list.workouts.map((w) => w.totalVolume)).toEqual([500])
+
+    // Their open workout is not mine to see, even though I have none of my own.
+    const active = await mcpCall(bearerApp(), 'get_active_workout')
+    expect(active.rpc.result?.content?.[0]?.text).toBe('no active workout')
+
+    // The reverse view, so the assertion can't pass by both users seeing nothing.
+    const theirList = toolJson<WorkoutListResponse>(
+      (await mcpCall(bearerApp(OTHER_USER.id), 'list_workouts')).rpc,
+    )
+    expect(theirList.workouts.map((w) => w.id).sort()).toEqual([theirsFinished, theirsActive].sort())
+  })
 })
 
 const textOf = (rpc: McpRpcResponse) => rpc.result?.content?.[0]?.text ?? ''
@@ -445,6 +473,32 @@ describe('MCP write tools', () => {
       'unknown exercise',
     )
     expect(await setsInWorkout(theirWorkout.id)).toBe(0)
+  })
+
+  it('get_exercise_history cannot read a real foreign private exercise', async () => {
+    await seedUser(); await seedUser(OTHER_USER)
+    const app = bearerApp()
+    const mine = toolJson<Exercise>(
+      (await mcpCall(app, 'create_exercise', { name: 'A Private Movement II' })).rpc,
+    )
+    const w = await startWorkout(app)
+    await logSet(app, { workoutId: w.id, exerciseId: mine.id, reps: 8, weight: 95 })
+
+    // Real history exists for the owner...
+    const own = toolJson<ExerciseHistoryResponse>(
+      (await mcpCall(app, 'get_exercise_history', { exerciseId: mine.id })).rpc,
+    )
+    expect(own.exerciseName).toBe('A Private Movement II')
+    expect(own.history).toHaveLength(1)
+    expect(own.history[0]).toMatchObject({ workoutId: w.id, volume: 760 })
+
+    // ...and the other lifter gets a flat 'not found', not an empty history that
+    // would still confirm the exercise (and its name) exists.
+    const theirs = await mcpCall(bearerApp(OTHER_USER.id), 'get_exercise_history', {
+      exerciseId: mine.id,
+    })
+    expectToolError(theirs, 'not found')
+    expect(textOf(theirs.rpc)).not.toContain('A Private Movement II')
   })
 
   it('delete tools report a missing target instead of previewing nothing', async () => {
