@@ -46,10 +46,23 @@ export const verifyAuthKitBearer: BearerVerifier = async (authHeader, env, resou
     const { payload } = await jwtVerify(token, getJwks(env.AUTHKIT_DOMAIN), {
       issuer: `https://${env.AUTHKIT_DOMAIN}`,
       audience: resourceUrl,
+      // jose only validates exp when the claim is present, so without this a
+      // token minted without one would verify forever.
+      requiredClaims: ['exp'],
+      // AuthKit's JWKS is RSA/RS256 (openid-configuration advertises
+      // id_token_signing_alg_values_supported: ["RS256"]); pinning stops an
+      // attacker re-signing with the public key under a symmetric alg.
+      // Task 5's acceptance run should confirm the alg on a live access token.
+      algorithms: ['RS256'],
     })
     if (typeof payload.sub !== 'string' || !payload.sub) return null
     return { userId: payload.sub }
-  } catch {
+  } catch (err) {
+    // Name only, never the token or payload: a JWKS outage, a DNS failure and a
+    // forged token all return null, and without this they are indistinguishable
+    // in the logs. (jose's claim-validation errors carry the decoded payload —
+    // do not widen this to the message or the error object.)
+    console.warn('bearer verify failed:', err instanceof Error ? err.name : 'unknown')
     return null
   }
 }

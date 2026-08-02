@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers'
-import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose'
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { createLocalJWKSet, exportJWK, exportSPKI, generateKeyPair, SignJWT } from 'jose'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { _setJwksForTests, verifyAuthKitBearer } from '../src/worker/auth/bearer'
 import worker from '../src/worker/index'
 
@@ -110,6 +110,18 @@ describe('verifyAuthKitBearer (unit)', () => {
     expect(await verifyAuthKitBearer(`Basic ${token}`, env, RESOURCE)).toBeNull()
     expect(await verifyAuthKitBearer('Bearer', env, RESOURCE)).toBeNull()
   })
+
+  it('logs the failure kind but never the token or its claims', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const token = await mint({ expiresIn: -60 })
+    expect(await verifyAuthKitBearer(`Bearer ${token}`, env, RESOURCE)).toBeNull()
+    // A JWKS outage must be distinguishable from a bad token in the logs...
+    expect(warn).toHaveBeenCalledWith('bearer verify failed:', 'JWTExpired')
+    // ...without the log itself becoming a credential leak.
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(token)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(SUB)
+    warn.mockRestore()
+  })
 })
 
 describe('/mcp with the real verifier wired (worker default export)', () => {
@@ -150,6 +162,31 @@ describe('/mcp with the real verifier wired (worker default export)', () => {
       env,
     )
     expect(res.status).toBe(501)
+  })
+
+  it('401s a token that carries no exp claim (a token that never expires)', async () => {
+    // jose only checks exp when it is present, so an AuthKit-signed token minted
+    // without one would be valid forever without requiredClaims.
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: 'RS256', kid: KID })
+      .setIssuedAt().setIssuer(ISSUER).setAudience(RESOURCE).setSubject(SUB)
+      .sign(keys.privateKey) // deliberately no setExpirationTime
+    const res = await postMcp(`Bearer ${token}`)
+    expect(res.status).toBe(401)
+    expect(res.headers.get('WWW-Authenticate')).toBe(wwwAuthFor(ORIGIN))
+  })
+
+  it('401s an HS256 token forged with the RSA public key as the HMAC secret', async () => {
+    // Canonical alg-confusion attack: the verifying key is public, so if the
+    // server honours the header's alg the attacker can mint their own tokens.
+    const spki = await exportSPKI(keys.publicKey)
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: 'HS256', kid: KID })
+      .setIssuedAt().setIssuer(ISSUER).setAudience(RESOURCE).setSubject(SUB)
+      .setExpirationTime('5m')
+      .sign(new TextEncoder().encode(spki))
+    const res = await postMcp(`Bearer ${token}`)
+    expect(res.status).toBe(401)
   })
 
   it('500s rather than silently trusting a token when AUTHKIT_DOMAIN is unset', async () => {
