@@ -6,6 +6,7 @@ import type { SessionUser, SessionVerifier } from './auth/types'
 import exercises from './routes/exercises'
 import me from './routes/me'
 import sets from './routes/sets'
+import stats from './routes/stats'
 import workouts from './routes/workouts'
 
 export type AppEnv = {
@@ -38,6 +39,7 @@ export function createApp(verify: SessionVerifier) {
   app.route('/api', exercises)
   app.route('/api', workouts)
   app.route('/api', sets)
+  app.route('/api', stats)
 
   // Only unmatched /api/* and /auth/* ever reach the Worker (run_worker_first);
   // everything else is served by static assets with SPA fallback.
