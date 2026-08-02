@@ -1,0 +1,38 @@
+# Workout Tracker
+
+Mobile-first workout logger: sets × reps × weight with automatic timestamps,
+per-workout volume, lifetime per-exercise tonnage, and multi-user accounts via
+WorkOS AuthKit. Cloudflare Workers + Hono + D1 + Vite/React.
+
+## Local development
+
+1. `npm install`
+2. WorkOS setup (personal account, **Sandbox** environment):
+   - dashboard.workos.com → create a personal workspace → Authentication → enable AuthKit
+   - Redirects tab → add `http://localhost:5173/auth/callback` (and set it default)
+   - Copy `.dev.vars.example` → `.dev.vars`; fill `WORKOS_API_KEY` (sk_test_…),
+     `WORKOS_CLIENT_ID` (client_…), and `WORKOS_COOKIE_PASSWORD` (`openssl rand -base64 32`)
+3. `npx wrangler d1 migrations apply DB --local`
+4. `npm run dev` → http://localhost:5173
+
+Tests: `npm test` · Types/build: `npm run check`
+
+## Deploy (personal Cloudflare account ONLY)
+
+> The Cloudflare MCP in Claude Code is a WORK account. Never deploy through it.
+
+1. `npx wrangler login` — log into the PERSONAL account, then `npx wrangler whoami` to verify
+2. `npx wrangler d1 create workout-tracker-db --update-config` (writes the real database_id)
+3. Pre-flight for migration 0003 on a non-fresh DB: `SELECT user_id, COUNT(*) FROM workouts WHERE ended_at IS NULL GROUP BY user_id HAVING COUNT(*) > 1` must return zero rows (the one-active-workout index cannot be created over violating data).
+4. `npx wrangler d1 migrations apply DB --remote`
+5. Secrets: `npx wrangler secret put WORKOS_API_KEY` / `WORKOS_CLIENT_ID` / `WORKOS_COOKIE_PASSWORD`
+6. `npm run deploy` → note the `*.workers.dev` URL
+7. WorkOS dashboard → Redirects → add `https://<worker>.workers.dev/auth/callback`
+8. Phone install: open the URL in Safari/Chrome → Share → Add to Home Screen
+
+## Notes
+
+- Weights are stored as entered; the lb/kg setting is a display label (no conversion).
+- Volume = Σ reps × weight, computed in SQL, never stored.
+- One unfinished workout at a time; Home shows Resume if one exists.
+- Future work: offline sync, Hevy CSV import, rest timer, PR detection, charts.
