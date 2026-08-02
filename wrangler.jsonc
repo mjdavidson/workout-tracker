@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "workout-tracker-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "1399122b-ccee-4d93-8936-f29f78ab6f8e",
       "migrations_dir": "./migrations"
     }
   ],
