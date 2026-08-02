@@ -1,7 +1,9 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
+import { HTTPException } from 'hono/http-exception'
 import authRoutes from './auth/routes'
 import type { SessionUser, SessionVerifier } from './auth/types'
+import exercises from './routes/exercises'
 import me from './routes/me'
 
 export type AppEnv = {
@@ -31,11 +33,15 @@ export function createApp(verify: SessionVerifier) {
   app.get('/api/health', (c) => c.json({ ok: true }))
 
   app.route('/api', me)
+  app.route('/api', exercises)
 
   // Only unmatched /api/* and /auth/* ever reach the Worker (run_worker_first);
   // everything else is served by static assets with SPA fallback.
   app.notFound((c) => c.json({ error: 'not_found' }, 404))
   app.onError((err, c) => {
+    // Hono throws HTTPException for malformed request bodies (and similar client
+    // errors); surface those as-is instead of masking them as a 500.
+    if (err instanceof HTTPException) return c.json({ error: err.message || 'bad request' }, err.status)
     console.error('unhandled error', err)
     return c.json({ error: 'internal error' }, 500)
   })
