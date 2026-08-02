@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { SessionUser, SessionVerifier } from './auth/types'
+import me from './routes/me'
 
 export type AppEnv = {
   Bindings: Env
@@ -24,6 +25,8 @@ export function createApp(verify: SessionVerifier) {
   })
 
   app.get('/api/health', (c) => c.json({ ok: true }))
+
+  app.route('/api', me)
 
   // Only unmatched /api/* and /auth/* ever reach the Worker (run_worker_first);
   // everything else is served by static assets with SPA fallback.
