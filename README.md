@@ -11,7 +11,8 @@ WorkOS AuthKit. Cloudflare Workers + Hono + D1 + Vite/React.
    - dashboard.workos.com → create a personal workspace → Authentication → enable AuthKit
    - Redirects tab → add `http://localhost:5173/auth/callback` (and set it default)
    - Copy `.dev.vars.example` → `.dev.vars`; fill `WORKOS_API_KEY` (sk_test_…),
-     `WORKOS_CLIENT_ID` (client_…), and `WORKOS_COOKIE_PASSWORD` (`openssl rand -base64 32`)
+     `WORKOS_CLIENT_ID` (client_…), `WORKOS_COOKIE_PASSWORD` (`openssl rand -base64 32`),
+     and `AUTHKIT_DOMAIN` (the AuthKit hostname for that environment — needed by `/mcp`)
 3. `npx wrangler d1 migrations apply DB --local`
 4. `npm run dev` → http://localhost:5173
 
@@ -31,7 +32,9 @@ Tests: `npm test` · Types/build: `npm run check`
    step 4) must return zero rows (the one-active-workout index cannot be created over
    violating data).
 4. `npx wrangler d1 migrations apply DB --remote`
-5. Secrets: `npx wrangler secret put WORKOS_API_KEY` / `WORKOS_CLIENT_ID` / `WORKOS_COOKIE_PASSWORD`
+5. Secrets: `npx wrangler secret put WORKOS_API_KEY` / `WORKOS_CLIENT_ID` /
+   `WORKOS_COOKIE_PASSWORD` / `AUTHKIT_DOMAIN` (skip the last and the deployed `/mcp`
+   metadata advertises `https://undefined` as its authorization server)
 6. `npm run deploy` → note the `*.workers.dev` URL
 7. WorkOS dashboard → Redirects → add `https://<worker>.workers.dev/auth/callback`
 8. Phone install: open the URL in Safari/Chrome → Share → Add to Home Screen

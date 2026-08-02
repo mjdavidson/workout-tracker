@@ -33,9 +33,21 @@ builds `https://${AUTHKIT_DOMAIN}` for the issuer and JWKS URL itself.
 - **Prod:** `npx wrangler secret put AUTHKIT_DOMAIN` — personal Cloudflare
   account only, same caveat as the other secrets in the README.
 
-If it's unset the Worker returns **500**, not 401. That's deliberate: a missing
-issuer is a misconfiguration, and 401-ing every client would look like a token
-problem and send you hunting in the wrong place.
+**What happens if it's unset**, precisely — the behaviour differs per route, so
+don't expect one symptom:
+
+- A request with **no** (or non-`Bearer`) `Authorization` header still gets a
+  normal **401**. The `Bearer ` prefix check in `verifyAuthKitBearer` runs
+  *before* the config check, so a missing token is answered as a missing token.
+- A request that **does** present a bearer token gets a **500**. That's
+  deliberate: a missing issuer is a misconfiguration, and 401-ing a real token
+  would look like a token problem and send you hunting in the wrong place.
+- The **PRM route has no guard at all** — it happily publishes
+  `"authorization_servers": ["https://undefined"]`. Nothing errors; clients just
+  discover a nonexistent authorization server.
+
+So the tell-tale of a missing `AUTHKIT_DOMAIN` is step 2 of the checklist, not
+step 1: the 401 path looks perfectly healthy.
 
 ## 2. WorkOS dashboard
 
@@ -135,8 +147,11 @@ claude mcp add --transport http workouts https://<worker-subdomain>.workers.dev/
 
 Then drive the OAuth flow from the `/mcp` panel, or `claude mcp login workouts`.
 `--no-browser` prints the URL instead of opening it. Claude Code uses an RFC 8252
-loopback callback on an ephemeral port (`http://localhost:<random>/callback`), so
-AuthKit must match it port-agnostically — it does, via CIMD.
+loopback callback on an ephemeral port (`http://localhost:<random>/callback`), and
+its CIMD declares `http://localhost/callback` + `http://127.0.0.1/callback` — so
+AuthKit **must** match those port-agnostically for the flow to complete. Step 5 of
+the checklist is what confirms it does; treat it as a requirement to verify, not a
+settled fact.
 
 Do **not** pass `--header "Authorization: …"`. Header auth and OAuth are mutually
 exclusive in Claude Code: if a configured header is rejected the connection is
@@ -151,8 +166,14 @@ range `160.79.104.0/21`, so this needs the deployed URL.
 ## 4. Acceptance checklist
 
 Run against local dev (`npm run dev` → `http://localhost:5173`) unless a step
-says otherwise. Steps 1–4 and 7–10 are pure curl; 5–6 need a real token (recipe
-below); 11 is production-only.
+says otherwise:
+
+- **Steps 1–4** — pure curl, no token needed.
+- **Step 5** — browser-driven; it *is* the flow that produces a token, so it needs
+  none going in.
+- **Steps 6–10** — need an access token in `$TOKEN`. Either finish step 5 and reuse
+  the token Claude Code obtained, or mint one with the recipe below.
+- **Step 11** — production only.
 
 Set up a shell first:
 
@@ -242,9 +263,9 @@ AuthKit does **not** advertise `authorization_response_iss_parameter_supported`
 (RFC 9207), so no `iss` is expected on the redirect. That's client-side tolerable.
 
 <details>
-<summary>Optional: mint a token by hand for steps 6–10</summary>
+<summary>Recipe: mint a <code>$TOKEN</code> by hand for steps 6–10</summary>
 
-Steps 6–10 want a token in a shell variable. Create a Connect application in the
+Steps 6–10 want an access token in `$TOKEN`. Create a Connect application in the
 WorkOS dashboard with redirect `http://localhost:8765/callback`, note its
 `client_id`, then:
 
@@ -272,19 +293,24 @@ be sent explicitly on **both** the authorize and token requests.
 
 ### 6. Token audience
 
+A JWT is `header.payload.signature` — `alg` lives in segment 0, the claims in
+segment 1. Decode both:
+
 ```sh
 python3 -c 'import base64,json,os
-p=os.environ["TOKEN"].split(".")[1]; p+="="*(-len(p)%4)
-print(json.dumps(json.loads(base64.urlsafe_b64decode(p)),indent=2))'
+d=lambda s: json.loads(base64.urlsafe_b64decode(s + "="*(-len(s)%4)))
+h,p = os.environ["TOKEN"].split(".")[:2]
+print("header:", json.dumps(d(h),indent=2))
+print("claims:", json.dumps(d(p),indent=2))'
 ```
 
-Assert `aud` == the PRM `resource` (`http://localhost:5173/mcp`), `iss` ==
-`https://$AUTHKIT_DOMAIN`, `sub` is a `user_…` id, `exp` present. If `aud` is a
-`client_…` value, the Resource Indicator isn't configured — go back to §2c.
+From **claims**: assert `aud` == the PRM `resource` (`http://localhost:5173/mcp`),
+`iss` == `https://$AUTHKIT_DOMAIN`, `sub` is a `user_…` id, `exp` present. If `aud`
+is a `client_…` value, the Resource Indicator isn't configured — go back to §2c.
 
-Also confirm the JWT header's `alg` is `RS256` — the Worker pins RS256 and will
-reject anything else (this is the live confirmation the code comment in
-`bearer.ts` asks for).
+From **header**: assert `alg` is `RS256`. The Worker pins RS256 and will reject
+anything else — this is the live confirmation the code comment in `bearer.ts`
+asks for.
 
 ### 7. Authenticated request succeeds
 
