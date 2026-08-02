@@ -35,6 +35,27 @@ describe('/api/workouts', () => {
     expect(body.workout.id).toBe(active.id)
   })
 
+  it('rejects a second unfinished workout at the database level', async () => {
+    await seedUser()
+    await seedWorkout(TEST_USER.id)
+    await expect(
+      env.DB.prepare('INSERT INTO workouts (user_id) VALUES (?)').bind(TEST_USER.id).run(),
+    ).rejects.toThrow(/UNIQUE/)
+  })
+
+  it('409s a racing start but still allows unlimited finished workouts', async () => {
+    await seedUser()
+    const activeId = await seedWorkout(TEST_USER.id)
+    const res = await authedApp().request('/api/workouts', { method: 'POST' }, env)
+    expect(res.status).toBe(409)
+    expect((await res.json<{ workout: WorkoutSummary }>()).workout.id).toBe(activeId)
+
+    await seedWorkout(TEST_USER.id, { endedAt: '2026-07-28T11:00:00.000Z' })
+    await seedWorkout(TEST_USER.id, { endedAt: '2026-07-29T11:00:00.000Z' })
+    await expect(seedWorkout(TEST_USER.id, { endedAt: '2026-07-30T11:00:00.000Z' }))
+      .resolves.toBeGreaterThan(0)
+  })
+
   it('lists workouts newest-first with computed totals, 20/page', async () => {
     await seedUser()
     for (let i = 0; i < 25; i++) {

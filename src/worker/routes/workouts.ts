@@ -48,16 +48,28 @@ workouts.post('/workouts', async (c) => {
     const workout = await loadSummary(c.env.DB, userId, active.id)
     return c.json({ error: 'a workout is already in progress', workout }, 409)
   }
-  const r = await c.env.DB.prepare('INSERT INTO workouts (user_id) VALUES (?)').bind(userId).run()
-  const workout = await loadSummary(c.env.DB, userId, r.meta.last_row_id)
-  return c.json({ workout }, 201)
+  try {
+    const r = await c.env.DB.prepare('INSERT INTO workouts (user_id) VALUES (?)').bind(userId).run()
+    const workout = await loadSummary(c.env.DB, userId, r.meta.last_row_id)
+    return c.json({ workout }, 201)
+  } catch (err) {
+    // Lost a race with a concurrent start: idx_workouts_one_active is the source
+    // of truth, the SELECT above is only a fast path.
+    if (!String(err).includes('UNIQUE')) throw err
+    const raced = await c.env.DB.prepare(
+      'SELECT id FROM workouts WHERE user_id = ? AND ended_at IS NULL',
+    ).bind(userId).first<{ id: number }>()
+    const workout = raced ? await loadSummary(c.env.DB, userId, raced.id) : null
+    return c.json({ error: 'a workout is already in progress', workout }, 409)
+  }
 })
 
 workouts.get('/workouts', async (c) => {
   const userId = c.get('user').id
   if (c.req.query('active') === 'true') {
     const { results } = await c.env.DB.prepare(
-      `${SUMMARY_SQL} WHERE w.user_id = ? AND w.ended_at IS NULL GROUP BY w.id`,
+      `${SUMMARY_SQL} WHERE w.user_id = ? AND w.ended_at IS NULL GROUP BY w.id
+       ORDER BY w.started_at DESC, w.id DESC LIMIT 1`,
     ).bind(userId).all<SummaryRow>()
     return c.json({ workouts: results.map(toSummary), page: 1, hasMore: false })
   }
